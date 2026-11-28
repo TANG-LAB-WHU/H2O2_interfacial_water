@@ -1,11 +1,8 @@
-# 激活环境
-conda activate Interfacial_H2O
+# Stage 1 (v2): Build infinite y-periodic macromolecular PDMS 2D slab (540 atoms, 0 end-groups, Class I LAMMPS full topology)
+# Recommended Python environment: /opt/anaconda3/envs/topoHBNet_env/bin/python
 
-# 线性 PDMS（无交联）
-python silicone_slab.py --chain-length 6 --rows 3 --layers 3
+# 1. Generate infinite y-periodic PDMS chains ready for Stage 2 2D melt-quench and 3D elastomer curing
+python silicone_slab.py --topology periodic --chain-length 6 --rows 3 --layers 3 --a-dist 6.8 --z-step 9.0 --cell-z 48.0
 
-# 过氧化物交联（5 个交联点）
-python silicone_slab.py --crosslink-mode peroxide --crosslink-count 5 --seed 42
-
-# 按密度交联（3% 甲基参与）
-python silicone_slab.py --crosslink-mode peroxide --crosslink-density 0.08 --seed 42 --output silicone_slab.xyz
+# 2. Zero-tolerance physical, valence, and steric gate check
+python ../../4.Assembly_Silicone_WaterBox/check_output_rigorous.py --input silicone_slab_v2_class1.lmpdat --mode pdms
