@@ -1,0 +1,92 @@
+# =============================================================================
+# Stage 2b-2: 3-Stage Polymatic Bond-Pull Relaxation of 3D Crosslinked PDMS
+# =============================================================================
+# Smoothly contracts soft pre-cure inter-chain C-C bridges (~3.5-5.5 A) to
+# equilibrium 1.529 A without force spikes or steric clashes, preserving
+# boundary p p f so ZERO unintended bonds cross Z.
+# =============================================================================
+
+units           real
+dimension       3
+boundary        p p f
+atom_style      full
+atom_modify     map yes
+newton          on
+
+pair_style      lj/cut/coul/long 7.8
+pair_modify     mix geometric
+special_bonds   lj/coul 0.0 0.0 0.5
+bond_style      harmonic
+angle_style     harmonic
+dihedral_style  opls
+
+read_data       pdms_pre_cure_2d.lmpdat
+
+kspace_style    pppm 1.0e-4
+kspace_modify   slab 3.0
+
+neighbor        2.0 bin
+neigh_modify    every 1 delay 0 check yes
+
+variable        tdamp equal 100.0
+thermo          250
+thermo_style    custom step temp press pe ke etotal ebond eangle fmax
+thermo_modify   flush yes
+
+fix             wall_lo all wall/harmonic zlo 2.0 20.0 1.0 2.0 units box
+fix             wall_hi all wall/harmonic zhi 38.0 20.0 1.0 2.0 units box
+fix_modify      wall_lo energy yes
+fix_modify      wall_hi energy yes
+fix             zero_xy all momentum 200 linear 1 1 0
+
+# --- Polymatic Stage 1: Gentle soft bridge pull (K=10, r0=2.80 A, dt=0.5 fs) ---
+print "Polymatic Stage 1: K=10.0, r0=2.80 A..."
+bond_coeff      4 10.0 2.800
+minimize        1.0e-5 1.0e-7 3000 30000
+
+timestep        0.5
+velocity        all create 300.0 202607 rot yes dist gaussian
+fix             nvt1 all nvt temp 350.0 350.0 ${tdamp}
+run             10000
+unfix           nvt1
+
+# --- Polymatic Stage 2: Intermediate bridge pull (K=50, r0=2.00 A, dt=0.5 fs) ---
+print "Polymatic Stage 2: K=50.0, r0=2.00 A..."
+bond_coeff      4 50.0 2.000
+minimize        1.0e-5 1.0e-7 3000 30000
+fix             nvt2 all nvt temp 350.0 350.0 ${tdamp}
+run             10000
+unfix           nvt2
+
+# --- Polymatic Stage 3: Full OPLS-AA C-C strength (K=268, r0=1.529 A, dt=1.0 fs) ---
+print "Polymatic Stage 3: Full C-C equilibrium K=268.0, r0=1.529 A..."
+bond_coeff      4 268.0 1.529
+minimize        1.0e-6 1.0e-8 5000 50000
+
+timestep        1.0
+fix             nvt3 all nvt temp 350.0 350.0 ${tdamp}
+run             10000
+unfix           nvt3
+
+print "Cooling cured 3D silicone elastomer 350 K -> 300 K..."
+fix             cool all nvt temp 350.0 300.0 ${tdamp}
+run             10000
+unfix           cool
+
+print "Equilibrating cured elastomer at 300 K (15 ps)..."
+fix             eq300 all nvt temp 300.0 300.0 ${tdamp}
+run             15000
+unfix           eq300
+
+unfix           wall_lo
+unfix           wall_hi
+unfix           zero_xy
+
+write_data      pdms_cured_2d.lmpdat
+dump            out_xyz all xyz 1 pdms_cured_2d.xyz
+dump_modify     out_xyz element Si Si O C H C
+run             0
+undump          out_xyz
+
+print "Stage 2b-2 complete: wrote pdms_cured_2d.lmpdat & pdms_cured_2d.xyz"
+

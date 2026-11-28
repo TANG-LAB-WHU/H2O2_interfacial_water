@@ -1,0 +1,134 @@
+# =============================================================================
+# Stage 2a (v2): Non-Reactive Class I 2D Slab Melt-Quench Densification
+# =============================================================================
+# Boundary: boundary p p f (XY periodic, Z fixed walls -> ZERO bonds cross Z!)
+# Force field: Class I OPLS-AA / siloxane-calibrated harmonic+opls + PPPM slab 3.0
+# Units: real (kcal/mol, Angstrom, fs, atm)
+# Usage:
+#   lmp -in lammps_pdms_class1_2d_melt_quench.inp
+# Optional override:
+#   -var ZTOP_TARGET 21.5
+# =============================================================================
+
+units           real
+dimension       3
+boundary        p p f
+atom_style      full
+atom_modify     map yes
+newton          on
+
+pair_style      lj/cut/coul/long 7.8
+pair_modify     mix geometric
+special_bonds   lj/coul 0.0 0.0 0.5
+bond_style      harmonic
+angle_style     harmonic
+dihedral_style  opls
+
+read_data       silicone_slab_v2_class1.lmpdat
+
+kspace_style    pppm 1.0e-4
+kspace_modify   slab 3.0
+
+neighbor        2.0 bin
+neigh_modify    every 1 delay 0 check yes
+
+# Target top harmonic wall coordinate (wall equilibrium at ztop - 2.0 A)
+# Bottom wall at 4.0 A -> ztop=26.5 compresses 540-atom (4004 g/mol) slab into [4.0, 24.5] A (~0.99 g/cm^3)
+variable        ZTOP_TARGET index 26.5
+variable        tdamp       equal 100.0
+variable        dt_fs       equal 1.0
+
+# Compute instantaneous polymer z-min and z-max (declared before thermo_style)
+compute         zmin all reduce min z
+compute         zmax all reduce max z
+variable        slab_thick equal c_zmax-c_zmin
+
+thermo          500
+thermo_style    custom step temp press pe ke etotal zlo zhi fmax c_zmin c_zmax v_slab_thick
+thermo_modify   flush yes
+
+# =============================================================================
+# Phase 1: Static Wall Minimization (atoms start in z=[6.5, 25], walls [4.0, 42.0])
+# =============================================================================
+print "Phase 1: Minimizing initial Class I 2D PDMS slab..."
+fix             wall_lo all wall/harmonic zlo 2.0 20.0 1.0 2.0 units box
+fix             wall_hi all wall/harmonic zhi 46.0 20.0 1.0 2.0 units box
+fix_modify      wall_lo energy yes
+fix_modify      wall_hi energy yes
+
+minimize        1.0e-6 1.0e-8 5000 50000
+
+unfix           wall_hi
+timestep        ${dt_fs}
+velocity        all create 300.0 202605 rot yes dist gaussian
+fix             zero_xy_mom all momentum 200 linear 1 1 0
+
+# =============================================================================
+# Phase 2: Gentle 300K -> 550K Annealing Melt under Loose Wall (10 ps)
+# =============================================================================
+print "Phase 2: Heating 300 K -> 550 K (10 ps, loose z-wall)..."
+fix             wall_hi all wall/harmonic zhi 46.0 20.0 1.0 2.0 units box
+fix             p2_nvt all nvt temp 300.0 550.0 ${tdamp}
+run             10000
+unfix           p2_nvt
+unfix           wall_hi
+
+# =============================================================================
+# Phase 3: Smooth Z-Piston Compression at 550 K (30 ps)
+# =============================================================================
+print "Phase 3: Compressing slab along z: wall_hi 46.0 -> ${ZTOP_TARGET} at 550 K (30 ps)..."
+variable        ztop_comp equal ramp(46.0,${ZTOP_TARGET})
+fix             wall_hi all wall/harmonic zhi v_ztop_comp 25.0 1.0 2.0 units box
+fix             p3_nvt all nvt temp 550.0 550.0 ${tdamp}
+run             30000
+unfix           p3_nvt
+unfix           wall_hi
+
+# =============================================================================
+# Phase 4: High-Temperature Conformation Equilibration at Compressed Z (20 ps)
+# =============================================================================
+print "Phase 4: Holding at 550 K and compressed top wall ${ZTOP_TARGET} (20 ps)..."
+fix             wall_hi all wall/harmonic zhi ${ZTOP_TARGET} 25.0 1.0 2.0 units box
+fix             p4_nvt all nvt temp 550.0 550.0 ${tdamp}
+run             20000
+unfix           p4_nvt
+
+# =============================================================================
+# Phase 5: Controlled Quench 550 K -> 300 K (30 ps)
+# =============================================================================
+print "Phase 5: Cooling 550 K -> 300 K (30 ps)..."
+fix             p5_nvt all nvt temp 550.0 300.0 ${tdamp}
+run             30000
+unfix           p5_nvt
+unfix           wall_hi
+
+# =============================================================================
+# Phase 6: Release Piston & Relax Free 2D Slab at 300 K (40 ps total)
+# =============================================================================
+print "Phase 6a: Retracting top wall ${ZTOP_TARGET} -> 36.0 at 300 K (20 ps)..."
+variable        ztop_rel equal ramp(${ZTOP_TARGET},36.0)
+fix             wall_hi all wall/harmonic zhi v_ztop_rel 20.0 1.0 2.0 units box
+fix             p6a_nvt all nvt temp 300.0 300.0 ${tdamp}
+run             20000
+unfix           p6a_nvt
+unfix           wall_hi
+
+print "Phase 6b: Stress-free 300 K slab equilibration (20 ps)..."
+fix             wall_hi all wall/harmonic zhi 36.0 20.0 1.0 2.0 units box
+fix             p6b_nvt all nvt temp 300.0 300.0 ${tdamp}
+run             20000
+
+print "Final Class I slab Z range: [$(c_zmin), $(c_zmax)], thickness = $(v_slab_thick) A"
+
+unfix           p6b_nvt
+unfix           wall_lo
+unfix           wall_hi
+unfix           zero_xy_mom
+
+write_data      pdms_class1_2d.lmpdat
+dump            out_xyz all xyz 1 pdms_class1_2d.xyz
+dump_modify     out_xyz element Si Si O C H C
+run             0
+undump          out_xyz
+
+print "Stage 2a complete: wrote pdms_class1_2d.lmpdat & pdms_class1_2d.xyz"

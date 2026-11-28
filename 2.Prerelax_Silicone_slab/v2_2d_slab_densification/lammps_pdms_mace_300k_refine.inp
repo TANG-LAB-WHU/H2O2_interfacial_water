@@ -1,0 +1,58 @@
+# =============================================================================
+# Stage 2b (v2): Gentle 300 K MACE-MH-1 Refinement of Densified 2D PDMS Slab
+# =============================================================================
+# Strictly 300 K NVT only (NO 600 K, NO 3.5 GPa -> zero dehydrogenation!)
+# Large vacuum buffer (~28 A) in Z + zero-momentum fix prevents Z-PBC wrap
+# during this brief 5 ps DFT-grade conformational refinement.
+# =============================================================================
+
+units           metal
+neighbor        1.0 bin
+neigh_modify    every 1 delay 0 check yes
+dimension       3
+boundary        p p p
+atom_style      atomic
+atom_modify     map yes
+newton          on
+
+read_data       pdms_cured_2d_atomic.lmpdat
+
+pair_style      mliap unified ${MODEL_PT_PATH} 0
+pair_coeff      * * C H O Si
+
+thermo          100
+thermo_style    custom step cpu spcpu temp press pe ke etotal fmax fnorm
+thermo_modify   flush yes
+
+variable        dt_val equal 0.0005    # 0.5 fs
+variable        tdamp  equal 0.05      # 100 * dt
+
+# Phase 1: Gentle geometry polish onto MACE potential energy surface
+print "Stage 2b Phase 1: MACE Energy Minimization..."
+minimize        0.0 1.0e-6 2000 10000
+
+# Phase 2: 300 K NVT refinement (10,000 steps = 5.0 ps)
+print "Stage 2b Phase 2: Gentle 300 K MACE NVT Refinement (5.0 ps)..."
+velocity        all create 300.0 54321 rot yes dist gaussian
+timestep        ${dt_val}
+
+fix             mom_fix all momentum 50 linear 1 1 1
+fix             nvt_300 all nvt temp 300.0 300.0 ${tdamp}
+
+dump            traj_xyz all xyz 200 trajectory_mace_300k.xyz
+dump_modify     traj_xyz element C H O Si
+
+run             10000
+
+undump          traj_xyz
+unfix           nvt_300
+unfix           mom_fix
+
+write_data      densified_pdms_v2.lmpdat
+dump            out_xyz all xyz 1 densified_pdms_v2.xyz
+dump_modify     out_xyz element C H O Si
+run             0
+undump          out_xyz
+
+print "Stage 2b complete: wrote densified_pdms_v2.lmpdat & densified_pdms_v2.xyz"
+

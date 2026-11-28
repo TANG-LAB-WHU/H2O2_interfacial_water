@@ -64,3 +64,6 @@ docker_test/
 5.AIMD_CP2K_WHU-HPC/regular_production_*/**/*-vel-1.xyz
 # Retain assembled_interface.xyz
 !5.AIMD_CP2K_WHU-HPC/regular_production_*/assembled_interface.xyz
+
+# Retain Stage 2 v2 driver script (override *.sh rule)
+!2.Prerelax_Silicone_slab/v2_2d_slab_densification/run_stage2_v2.sh

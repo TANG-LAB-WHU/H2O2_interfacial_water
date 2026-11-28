@@ -1,0 +1,53 @@
+# Docker Compose for Stage 2 (v2): Class I 2D Melt-Quench + MACE 300K Refinement
+services:
+  base:
+    image: mylammps_rtx5090:full_features_mlip_aimd_cuequ_imp
+    working_dir: /repo/2.Prerelax_Silicone_slab/v2_2d_slab_densification
+    volumes:
+      - ../..:/repo
+    environment:
+      - PYTHONPATH=/repo/2.Prerelax_Silicone_slab/v2_2d_slab_densification
+      - TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1
+      - PYTORCH_ALLOC_CONF=expandable_segments:True
+      - OMP_NUM_THREADS=1
+      - NVIDIA_DRIVER_CAPABILITIES=all
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+  class1_2d_densify:
+    extends: base
+    container_name: pdms_class1_2d_densify
+    command: ["bash", "-c", "lmp -log log_stage2a_class1.lammps -in lammps_pdms_class1_2d_melt_quench.inp"]
+
+  class1_post_cure_relax:
+    extends: base
+    container_name: pdms_class1_post_cure_relax
+    command: ["bash", "-c", "lmp -log log_stage2b_cure.lammps -in lammps_pdms_class1_post_cure_relax.inp"]
+
+  mace_model_conversion:
+    extends: base
+    container_name: pdms_mace_model_conversion
+    command:
+      - python3
+      - convert_mace_to_mliap.py
+      - mace_pretained_models/mace-mh-1.model
+      - mace_pretained_models/mace-mh-1.model_omol.pt
+      - --head
+      - omol
+
+  mace_300k_refine:
+    extends: base
+    container_name: pdms_mace_300k_refine
+    command:
+      - bash
+      - -c
+      - >
+        lmp -k on g 1 -sf kk -pk kokkos neigh half newton on
+        -log log_stage2c_mace.lammps
+        -var MODEL_PT_PATH /repo/2.Prerelax_Silicone_slab/v2_2d_slab_densification/mace_pretained_models/mace-mh-1.model_omol.pt
+        -in lammps_pdms_mace_300k_refine.inp
