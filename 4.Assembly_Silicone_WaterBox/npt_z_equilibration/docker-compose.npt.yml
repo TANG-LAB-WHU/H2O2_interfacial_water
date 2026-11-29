@@ -1,0 +1,30 @@
+# Docker Compose for Stage 4b (v2): MACE-MH-1 NP_zT Equilibration
+services:
+  npt_z_equil:
+    image: mylammps_rtx5090:full_features_mlip_aimd_cuequ_imp
+    working_dir: /work
+    volumes:
+      - ../..:/repo
+      - ${TARGET_CASE_DIR:-../prod_paradigmA_o2_interface}:/work
+    environment:
+      - TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1
+      - PYTORCH_ALLOC_CONF=expandable_segments:True
+      - OMP_NUM_THREADS=1
+      - NVIDIA_DRIVER_CAPABILITIES=all
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    command:
+      - bash
+      - -c
+      - >
+        cp /repo/4.Assembly_Silicone_WaterBox/npt_z_equilibration/lammps_npt_z_equil.inp . &&
+        lmp -k on g 1 -sf kk -pk kokkos neigh half newton on
+        -var MODEL_PT_PATH /repo/2.Prerelax_Silicone_slab/v2_2d_slab_densification/mace_pretained_models/mace-mh-1.model_omol.pt
+        -var PAIR_ELEMENTS "${PAIR_ELEMENTS:-C H O Si}"
+        -in lammps_npt_z_equil.inp
+

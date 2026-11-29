@@ -1,0 +1,70 @@
+# =============================================================================
+# Stage 4b (v2): MACE-MH-1 NP_zT Equilibration for Zero-Vacuum 3D Interface
+# =============================================================================
+# Barostats Z at 1.0 bar while keeping X, Y lateral dimensions fixed.
+# Converges exact equilibrium water density (1.00 g/cm^3) and interfacial gap
+# before starting expensive CP2K DFT/AIMD.
+#
+# Usage (4-element standard interface):
+#   lmp -k on g 1 -sf kk -pk kokkos neigh half newton on \
+#       -var MODEL_PT_PATH <path> -var PAIR_ELEMENTS "C H O Si" -in lammps_npt_z_equil.inp
+# Usage (5-element Paradigm B Si-O- + Na+ interface):
+#   ... -var PAIR_ELEMENTS "C H Na O Si" -in lammps_npt_z_equil.inp
+# =============================================================================
+
+units           metal
+neighbor        2.0 bin
+neigh_modify    every 1 delay 0 check yes
+dimension       3
+boundary        p p p
+atom_style      atomic
+atom_modify     map yes
+newton          on
+
+read_data       assembled_interface.lmpdat
+
+variable        PAIR_ELEMENTS string "C H O Si"
+pair_style      mliap unified ${MODEL_PT_PATH} 0
+pair_coeff      * * ${PAIR_ELEMENTS}
+
+thermo          100
+thermo_style    custom step cpu spcpu temp press pzz lx ly lz density fmax
+thermo_modify   flush yes
+
+variable        dt_val equal 0.0005    # 0.5 fs
+variable        tdamp  equal 0.05      # 100 * dt
+variable        pdamp  equal 0.50      # 1000 * dt along Z
+
+print "Stage 4b Phase 1: Gentle Energy Minimization..."
+minimize        0.0 1.0e-6 2000 10000
+
+velocity        all create 300.0 778899 rot yes dist gaussian
+timestep        ${dt_val}
+
+print "Stage 4b Phase 2: NP_zT Equilibration at 300 K, P_z = 1.0 bar (10 ps)..."
+variable        v_lz equal lz
+variable        v_rho equal density
+variable        v_pzz equal pzz
+fix             log_lz all ave/time 10 10 100 v_v_lz v_v_rho v_v_pzz file lz_equil.dat
+
+fix             npt_z all npt temp 300.0 300.0 ${tdamp} z 1.0 1.0 ${pdamp}
+dump            traj_xyz all xyz 200 npt_z_trajectory.xyz
+dump_modify     traj_xyz element ${PAIR_ELEMENTS}
+run             20000
+unfix           npt_z
+unfix           log_lz
+
+print "Stage 4b Phase 3: Final 2 ps NVT polish at equilibrated Lz..."
+fix             nvt_end all nvt temp 300.0 300.0 ${tdamp}
+run             4000
+unfix           nvt_end
+undump          traj_xyz
+
+write_data      equilibrated_interface.lmpdat
+dump            final_xyz all xyz 1 equilibrated_interface.xyz
+dump_modify     final_xyz element ${PAIR_ELEMENTS}
+run             0
+undump          final_xyz
+
+print "Stage 4b Complete: Equilibrated Lz = $(lz) A, Density = $(density) g/cm^3"
+
