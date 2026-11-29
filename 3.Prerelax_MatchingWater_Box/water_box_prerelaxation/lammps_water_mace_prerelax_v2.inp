@@ -1,0 +1,51 @@
+# =============================================================================
+# Stage 3 (v2): Water Box NVT Pre-Relaxation using MACE-MH-1
+# =============================================================================
+# Preserves full 3D PBC and writes image flags (nx, ny, nz) to water_box_relaxed_v2.lmpdat
+# =============================================================================
+
+units           metal
+neighbor        2.0 bin
+neigh_modify    every 1 delay 0 check yes
+dimension       3
+boundary        p p p
+atom_style      atomic
+atom_modify     map yes
+newton          on
+
+read_data       water_box_v2.lmpdat
+
+pair_style      mliap unified ${MODEL_PT_PATH} 0
+pair_coeff      * * O H
+
+thermo          100
+thermo_style    custom step cpu spcpu temp press pe ke etotal vol density fmax fnorm
+thermo_modify   flush yes
+
+variable        dt_val equal 0.0005    # 0.5 fs
+variable        tdamp  equal 0.05      # 100 * dt
+
+print "Stage 3 Phase 1: Energy Minimization"
+minimize        0.0 1.0e-8 5000 50000
+
+velocity        all create 298.0 202606 rot yes dist gaussian
+timestep        ${dt_val}
+
+print "Stage 3 Phase 2: NVT Relaxation at 298 K (25 ps)"
+fix             mom_fix all momentum 100 linear 1 1 1
+fix             nvt_relax all nvt temp 298.0 298.0 ${tdamp}
+dump            xyz_traj all xyz 200 trajectory_water_v2.xyz
+dump_modify     xyz_traj element O H
+run             50000
+undump          xyz_traj
+unfix           nvt_relax
+unfix           mom_fix
+
+write_data      water_box_relaxed_v2.lmpdat
+dump            final all xyz 1 water_box_relaxed_v2.xyz
+dump_modify     final element O H
+run             0
+undump          final
+
+print "Stage 3 Complete: Final Density = $(density) g/cm^3"
+

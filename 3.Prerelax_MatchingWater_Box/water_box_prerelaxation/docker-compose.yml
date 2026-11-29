@@ -1,29 +1,15 @@
-# =============================================================================
-# Docker Compose configuration for Water Box NVT Prerelaxation
-# =============================================================================
-# Purpose: Run LAMMPS with MACE ML force field to relax water box at 298K
-#
-# Services:
-#   - mace_model_conversion: Convert MACE model to MLIAP format
-#   - lammps_prerelaxation: Run NVT relaxation simulation
-# =============================================================================
-
+# Docker Compose for Stage 3 (v2): PDMS-Matched Water Box NVT Pre-Relaxation
 services:
-  # Base service configuration
   base:
-    # image: mylammps_rtx5080:full_features_mlip_aimd_cuequ
     image: mylammps_rtx5090:full_features_mlip_aimd_cuequ_imp
-    working_dir: /workspace
-    # shm_size: '16gb'
+    working_dir: /repo/3.Prerelax_MatchingWater_Box/water_box_prerelaxation
     volumes:
-      - .:/workspace
+      - ../..:/repo
     environment:
-      - PYTHONPATH=/workspace
+      - PYTHONPATH=/repo/3.Prerelax_MatchingWater_Box/water_box_prerelaxation
       - TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1
       - PYTORCH_ALLOC_CONF=expandable_segments:True
       - OMP_NUM_THREADS=1
-      - OMP_PROC_BIND=spread
-      - OMP_PLACES=threads
       - NVIDIA_DRIVER_CAPABILITIES=all
     deploy:
       resources:
@@ -33,23 +19,25 @@ services:
               count: all
               capabilities: [gpu]
 
-  # Service for MACE model automated download
-  mace_model_download:
-    extends: base
-    container_name: mace_model_download
-    entrypoint: ["python3", "/workspace/mace_pretained_models/download_mace_model.py"]
-
-  # Service for MACE model conversion to MLIAP format
-  # Allows full command override during `docker compose run`
   mace_model_conversion:
     extends: base
-    container_name: mace_model_conversion
-    command: ["python3", "/workspace/convert_mace_to_mliap.py"]
+    container_name: water_mace_model_conversion
+    command:
+      - python3
+      - convert_mace_to_mliap.py
+      - mace_pretained_models/mace-mh-1.model
+      - mace_pretained_models/mace-mh-1.model_omol.pt
+      - --head
+      - omol
 
-  # Service for LAMMPS NVT prerelaxation simulation
-  # Allows variable override during `docker compose run`
-  lammps_prerelaxation:
+  mace_water_prerelax_v2:
     extends: base
-    container_name: lammps_prerelaxation
-    command: ["bash", "-c", "lmp -k on g 1 -sf kk -pk kokkos neigh half newton on -in lammps_prerelaxtion.inp"]
-
+    container_name: water_mace_prerelax_v2
+    command:
+      - bash
+      - -c
+      - >
+        lmp -k on g 1 -sf kk -pk kokkos neigh half newton on
+        -log log_stage3_water_mace.lammps
+        -var MODEL_PT_PATH /repo/3.Prerelax_MatchingWater_Box/water_box_prerelaxation/mace_pretained_models/mace-mh-1.model_omol.pt
+        -in lammps_water_mace_prerelax_v2.inp
